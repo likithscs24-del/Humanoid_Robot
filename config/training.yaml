@@ -1,0 +1,47 @@
+# RL training (PPO via stable-baselines3)
+env:
+  task: walk                 # walk | stand
+  episode_seconds: 10.0
+  action_mode: residual      # residual: policy adds to gait-generator targets; absolute: policy outputs joint targets
+  action_scale: 0.1          # rad, residual magnitude limit
+  target_velocity: [0.12, 0.0]   # m/s forward, lateral (baseline gait reaches ~0.11)
+  init_noise: 0.02           # rad of noise on initial leg joints
+  push:
+    enabled: false
+    interval_s: 3.0
+    force_n: 8.0
+
+rewards:
+  forward_velocity: 1.5
+  lateral_velocity: -0.5
+  alive: 0.5
+  upright: 0.5
+  height: 0.5
+  action_rate: -0.01
+  torque: -0.0005
+  joint_limit: -1.0
+  foot_slip: -0.1
+
+termination:
+  min_torso_height: 0.17
+  max_tilt_rad: 0.8
+
+ppo:
+  total_timesteps: 3000000
+  n_envs: 8
+  learning_rate: 0.0003
+  n_steps: 2048
+  batch_size: 512
+  n_epochs: 10
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.0
+  policy_net: [256, 256]
+  log_std_init: -1.0         # start with small exploration noise around the gait baseline
+  seed: 0
+
+checkpoint:
+  # checkpoints go to logs/sb3/op3_<task>/<date_time>/ (same layout as logs/rsl_rl/)
+  save_freq: 100000
+log_dir: experiments/training_logs   # baseline evaluations (--baseline) are written here

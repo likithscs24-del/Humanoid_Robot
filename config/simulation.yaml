@@ -1,0 +1,27 @@
+# Simulation settings (MuJoCo)
+model_path: mujoco_menagerie/robotis_op3/scene.xml
+
+physics:
+  timestep: 0.002          # from model metadata (500 Hz physics)
+  integrator: implicitfast # menagerie default is Euler; implicitfast is more stable with joint damping
+  gravity: [0.0, 0.0, -9.81]
+
+control:
+  control_dt: 0.008        # 125 Hz controller -> 4 physics substeps per control step
+                           # (the real OP3 Dynamixel bus runs its control loop at 8 ms)
+
+# Sensors the menagerie model does NOT ship with (metadata: "Sensors" is empty).
+# They are added at load time through MjSpec, so the menagerie files stay untouched.
+add_sensors:
+  imu_site: torso
+  gyro: true
+  accelerometer: true
+  framequat: true
+  foot_touch: true
+
+viewer:
+  enabled: true
+  realtime: true
+  camera_distance: 1.2
+  camera_elevation: -15
+  camera_azimuth: 140
