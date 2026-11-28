@@ -1,0 +1,15 @@
+Parts of this project are adapted from unitree_rl_mjlab
+(https://github.com/unitreerobotics/unitree_rl_mjlab), licensed under the Apache License 2.0:
+
+  scripts/train.py, scripts/play.py, scripts/list_envs.py
+  src/tasks/__init__.py, src/tasks/velocity/velocity_env_cfg.py (structure)
+  src/tasks/velocity/mdp/{observations,rewards,velocity_command}.py (phase, feet_gait,
+      stand_still, body_orientation_l2, command deadband)
+  src/tasks/velocity/rl/runner.py
+  src/assets/robots/robotis_op3/op3_constants.py (structure)
+
+Changes: OP3 robot and task configuration, CPU fallback, project-local log directory,
+tracking-task options removed, flat-ground foot height/clearance terms, headless play mode,
+posture-hold event for uncontrolled joints.
+
+The OP3 model itself comes from mujoco_menagerie (Apache License 2.0) and is not included.
