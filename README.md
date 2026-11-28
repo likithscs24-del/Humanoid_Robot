@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # OP3 lower-body control in MuJoCo
 
 This project controls the legs of the ROBOTIS OP3 humanoid in MuJoCo: analytic leg IK, a parametric walking gait, IMU balance feedback, ZMP and CoM monitoring, fall detection, and a PPO training setup. **Head and arm control are left out.** Those 8 servos hold a fixed posture: arms down, head level.
@@ -169,3 +170,6 @@ Checked here on CPU: the task builds, arms hold their pose, the robot stands wit
 3. **Sim-to-real.** Switch `ImuProcessor(mode="complementary")`, add gyro and accelerometer noise, drop the privileged velocity observation (`privileged=False`), randomize friction, mass and `kp`, and add a one-step action delay.
 4. **ZMP preview control.** Replace the sinusoidal sway with a LIPM preview controller that tracks a planned ZMP. `ZMPCalculator` already gives the measured ZMP for feedback.
 5. **Fall recovery and get-up.** These need the arms, so they come later if arm control is added back. `FallDetector.direction` already reports which way the robot falls.
+=======
+# Humanoid_Robot
+>>>>>>> f285656fd908106d61b747d8164d7458ce72c536
