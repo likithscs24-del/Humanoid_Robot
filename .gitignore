@@ -8,3 +8,5 @@ experiments/training_logs/*
 !experiments/training_logs/.gitkeep
 *.mp4
 .DS_Store
+MUJOCO_LOG.txt
+NOTICE
