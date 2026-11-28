@@ -45,3 +45,11 @@ def robotis_op3_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
     num_steps_per_env=24,
     max_iterations=6001,
   )
+
+
+def robotis_op3_skills_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+  """Same PPO settings, separate log folder: logs/rsl_rl/op3_skills/."""
+  cfg = robotis_op3_ppo_runner_cfg()
+  cfg.experiment_name = "op3_skills"
+  cfg.max_iterations = 3001  # fine-tuning on top of a walking policy
+  return cfg

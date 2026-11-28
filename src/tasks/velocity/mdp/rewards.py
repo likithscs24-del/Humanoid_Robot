@@ -75,3 +75,102 @@ def stand_still(
   diff = asset.data.joint_pos[:, asset_cfg.joint_ids] - asset.data.default_joint_pos[:, asset_cfg.joint_ids]
   cost = torch.sum(diff.square(), dim=1)
   return cost * (_total_command(env, command_name) <= command_threshold).float()
+
+
+##
+# Lift-one-leg terms (used by the Robotis-OP3-Skills task).
+##
+
+from mjlab.tasks.velocity.mdp.rewards import variable_posture as _variable_posture  # noqa: E402
+from mjlab.utils.lab_api.string import resolve_matching_names_values  # noqa: E402
+
+from .lift_command import lift_active  # noqa: E402
+
+__all__ += ["lift_foot_height", "lift_stance_contact", "lift_foot_overshoot",
+            "stand_still_no_lift", "variable_posture_lift"]
+
+
+def _lift_targets(env: ManagerBasedRlEnv, command_name: str):
+  cmd = env.command_manager.get_command(command_name)  # [B, 3]
+  return cmd[:, 0] > 0.5, cmd[:, 1] > 0.5, cmd[:, 2]
+
+
+def lift_foot_height(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  std: float,
+  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+  """exp(-(shortfall/std)^2) for the commanded foot; 1 once it is at/above the target.
+  asset_cfg.site_names must be (left_foot_site, right_foot_site)."""
+  asset: Entity = env.scene[asset_cfg.name]
+  left, right, target = _lift_targets(env, command_name)
+  h = asset.data.site_pos_w[:, asset_cfg.site_ids, 2] - env.scene.env_origins[:, 2:3]
+  h_lift = torch.where(left, h[:, 0], h[:, 1])
+  shortfall = torch.clamp(target - h_lift, min=0.0)
+  return torch.exp(-(shortfall / std) ** 2) * (left | right).float()
+
+
+def lift_foot_overshoot(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  margin: float = 0.03,
+  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+  """Penalty (m) for lifting the foot more than `margin` above the target."""
+  asset: Entity = env.scene[asset_cfg.name]
+  left, right, target = _lift_targets(env, command_name)
+  h = asset.data.site_pos_w[:, asset_cfg.site_ids, 2] - env.scene.env_origins[:, 2:3]
+  h_lift = torch.where(left, h[:, 0], h[:, 1])
+  return torch.clamp(h_lift - target - margin, min=0.0) * (left | right).float()
+
+
+def lift_stance_contact(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  sensor_name: str,
+) -> torch.Tensor:
+  """1 when the stance foot is on the ground and the lifted foot is not."""
+  sensor: ContactSensor = env.scene[sensor_name]
+  contact = sensor.data.current_contact_time > 0  # [B, 2] = (left, right)
+  left, right, _ = _lift_targets(env, command_name)
+  ok_left_up = left & ~contact[:, 0] & contact[:, 1]
+  ok_right_up = right & ~contact[:, 1] & contact[:, 0]
+  return (ok_left_up | ok_right_up).float()
+
+
+def stand_still_no_lift(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  lift_command_name: str = "lift",
+  command_threshold: float = 0.1,
+  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+  """stand_still, switched off while a lift is commanded."""
+  cost = stand_still(env, command_name, command_threshold, asset_cfg)
+  return cost * (~lift_active(env, lift_command_name)).float()
+
+
+class variable_posture_lift(_variable_posture):
+  """mjlab's variable_posture, but with a looser per-joint std while a leg is lifted."""
+
+  def __init__(self, cfg, env):
+    super().__init__(cfg, env)
+    asset: Entity = env.scene[cfg.params["asset_cfg"].name]
+    _, joint_names = asset.find_joints(cfg.params["asset_cfg"].joint_names)
+    _, _, std_lift = resolve_matching_names_values(
+      data=cfg.params["std_lift"], list_of_strings=joint_names
+    )
+    self.std_lift = torch.tensor(std_lift, device=env.device, dtype=torch.float32)
+
+  def __call__(self, env, std_standing, std_walking, std_running, std_lift, asset_cfg,
+               command_name, lift_command_name="lift", walking_threshold=0.5,
+               running_threshold=1.5):
+    del std_lift
+    base = super().__call__(env, std_standing, std_walking, std_running, asset_cfg,
+                            command_name, walking_threshold, running_threshold)
+    asset: Entity = env.scene[asset_cfg.name]
+    err2 = torch.square(asset.data.joint_pos[:, asset_cfg.joint_ids]
+                        - self.default_joint_pos[:, asset_cfg.joint_ids])
+    lifted = torch.exp(-torch.mean(err2 / self.std_lift**2, dim=1))
+    return torch.where(lift_active(env, lift_command_name), lifted, base)

@@ -2,7 +2,9 @@
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.actions import JointPositionActionCfg
+from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.event_manager import EventTermCfg
+from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg
@@ -113,4 +115,85 @@ def robotis_op3_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist_cmd.ranges.lin_vel_y = (-0.05, 0.05)
     twist_cmd.ranges.ang_vel_z = (-0.4, 0.4)
 
+  return cfg
+
+
+def robotis_op3_skills_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  """Walking + lift-one-leg + 90-degree turns, built on the flat velocity task.
+
+  Observations are the velocity task's plus a 3-value lift command appended at the
+  END of the actor and critic groups ([lift_left, lift_right, height]). Because the new
+  inputs come last, a Robotis-OP3-Flat checkpoint can be loaded with
+  `scripts/train.py Robotis-OP3-Skills --init-from <model.pt>` (new inputs start at 0).
+  """
+  cfg = robotis_op3_flat_env_cfg(play=play)
+
+  # --- commands ---------------------------------------------------------------
+  twist = cfg.commands["twist"]
+  assert isinstance(twist, UniformVelocityCommandCfg)
+  twist.rel_turn90_envs = 0.2
+  twist.heading_control_stiffness = 1.0
+  twist.ranges.ang_vel_z = (-1.0, 1.0)  # a 90 degree turn then takes about 2 s
+  cfg.commands["lift"] = mdp.LiftLegCommandCfg(
+    resampling_time_range=(4.0, 8.0),
+    rel_lift_envs=0.35,
+    height_range=(0.035, 0.06),
+  )
+
+  # --- observations (appended last so old checkpoints can be warm-started) -----
+  for group in ("actor", "critic"):
+    cfg.observations[group].terms["lift_command"] = ObservationTermCfg(
+      func=mdp.generated_commands, params={"command_name": "lift"},
+      scale=(1.0, 1.0, 20.0),  # height 0.03 m -> 0.6, same order as the 0/1 flags
+    )
+
+  # --- rewards ----------------------------------------------------------------
+  pose = cfg.rewards["pose"]
+  cfg.rewards["pose"] = RewardTermCfg(
+    func=mdp.variable_posture_lift,
+    weight=pose.weight,
+    params={
+      **pose.params,
+      "lift_command_name": "lift",
+      # lifting a foot 3-6 cm needs ~0.3-0.5 rad more hip pitch / knee on that leg
+      "std_lift": {
+        r".*hip_pitch": 0.5, r".*knee": 0.6, r".*ank_pitch": 0.4,
+        r".*hip_roll": 0.3, r".*ank_roll": 0.3, r".*hip_yaw": 0.1,
+      },
+    },
+  )
+  ss = cfg.rewards["stand_still"]
+  cfg.rewards["stand_still"] = RewardTermCfg(
+    func=mdp.stand_still_no_lift, weight=ss.weight,
+    params={**ss.params, "lift_command_name": "lift"},
+  )
+  cfg.rewards["lift_foot_height"] = RewardTermCfg(
+    func=mdp.lift_foot_height, weight=2.0,
+    params={"command_name": "lift", "std": 0.01,
+            "asset_cfg": SceneEntityCfg("robot", site_names=FOOT_SITES)},
+  )
+  cfg.rewards["lift_stance_contact"] = RewardTermCfg(
+    func=mdp.lift_stance_contact, weight=1.0,
+    params={"command_name": "lift", "sensor_name": "feet_ground_contact"},
+  )
+  cfg.rewards["lift_foot_overshoot"] = RewardTermCfg(
+    func=mdp.lift_foot_overshoot, weight=-20.0,
+    params={"command_name": "lift", "margin": 0.03,
+            "asset_cfg": SceneEntityCfg("robot", site_names=FOOT_SITES)},
+  )
+
+  # --- curriculum: the warm-started policy already walks, so use the full ranges ---
+  if not play:
+    cfg.curriculum = {
+      "command_vel": CurriculumTermCfg(
+        func=mdp.commands_vel,
+        params={
+          "command_name": "twist",
+          "velocity_stages": [
+            {"step": 0, "lin_vel_x": (-0.15, 0.3), "lin_vel_y": (-0.1, 0.1),
+             "ang_vel_z": (-1.0, 1.0)},
+          ],
+        },
+      ),
+    }
   return cfg

@@ -2,7 +2,6 @@ venv/
 __pycache__/
 *.pyc
 mujoco_menagerie/
-logs/*
 !logs/README.md
 experiments/training_logs/*
 !experiments/training_logs/.gitkeep

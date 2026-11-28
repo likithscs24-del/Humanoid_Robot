@@ -13,6 +13,12 @@ Usage (from the project root):
       --agent.load-run 2026-11-28_15-30-00 --agent.load-checkpoint model_1000.pt
   python scripts/train.py Robotis-OP3-Flat --gpu-ids 0 1                    # multi-GPU
 
+  # start the Skills task (walk + lift a leg + 90 deg turns) from a trained walking model
+  python scripts/train.py Robotis-OP3-Skills --env.scene.num-envs 2048 \
+      --init-from logs/rsl_rl/op3_velocity/<date_time>/model_6000.pt
+  # ... and continue it later like any run
+  python scripts/train.py Robotis-OP3-Skills --env.scene.num-envs 2048 --agent.resume True
+
 Logs: logs/rsl_rl/op3_velocity/<date_time>[_<run_name>]/
   model_<iter>.pt, policy.onnx, params/env.yaml, params/agent.yaml, events.out.tfevents.*
 """
@@ -55,6 +61,9 @@ class TrainConfig:
   video_length: int = 200
   video_interval: int = 2000
   enable_nan_guard: bool = False
+  init_from: str | None = None
+  """Checkpoint to start from when the network grew new inputs (e.g. Flat -> Skills).
+  Ignored when --agent.resume is used."""
   torchrunx_log_dir: str | None = None
   gpu_ids: list[int] | Literal["all"] | None = field(default_factory=_default_gpus)
 
@@ -134,6 +143,13 @@ def run_train(
     if resume_path is not None:
       print(f"[INFO]: Loading model checkpoint from: {resume_path}")
       runner.load(str(resume_path))
+    elif cfg.init_from is not None:
+      from src.tasks.velocity.rl.warm_start import warm_start
+
+      init_path = Path(cfg.init_from).expanduser().resolve()
+      if not init_path.is_file():
+        raise FileNotFoundError(f"--init-from checkpoint not found: {init_path}")
+      warm_start(runner, str(init_path), device)
 
     runner.learn(
       num_learning_iterations=cfg.agent.max_iterations, init_at_random_ep_len=True
