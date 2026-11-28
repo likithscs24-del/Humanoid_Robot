@@ -10,3 +10,6 @@ from .robotis_op3.op3_constants import (
 from .robotis_op3.op3_constants import (
   OP3_POSTURE_JOINTS as OP3_POSTURE_JOINTS,
 )
+from .robotis_op3.op3_constants import (
+  FOOT_RAY_OFFSET as FOOT_RAY_OFFSET,
+)

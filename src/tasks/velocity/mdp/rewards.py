@@ -78,7 +78,7 @@ def stand_still(
 
 
 ##
-# Lift-one-leg terms (used by the Robotis-OP3-Skills task).
+# Lift-one-leg terms (used by all OP3 tasks: Flat, Incline, Rough).
 ##
 
 from mjlab.tasks.velocity.mdp.rewards import variable_posture as _variable_posture  # noqa: E402
@@ -95,34 +95,36 @@ def _lift_targets(env: ManagerBasedRlEnv, command_name: str):
   return cmd[:, 0] > 0.5, cmd[:, 1] > 0.5, cmd[:, 2]
 
 
+def _lifted_foot_height(env, command_name, sensor_name, offset):
+  left, right, target = _lift_targets(env, command_name)
+  h = env.scene[sensor_name].data.heights - offset  # [B, 2] above terrain
+  return left, right, target, torch.where(left, h[:, 0], h[:, 1])
+
+
 def lift_foot_height(
   env: ManagerBasedRlEnv,
   command_name: str,
   std: float,
-  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+  sensor_name: str,
+  offset: float = 0.0,
 ) -> torch.Tensor:
   """exp(-(shortfall/std)^2) for the commanded foot; 1 once it is at/above the target.
-  asset_cfg.site_names must be (left_foot_site, right_foot_site)."""
-  asset: Entity = env.scene[asset_cfg.name]
-  left, right, target = _lift_targets(env, command_name)
-  h = asset.data.site_pos_w[:, asset_cfg.site_ids, 2] - env.scene.env_origins[:, 2:3]
-  h_lift = torch.where(left, h[:, 0], h[:, 1])
-  shortfall = torch.clamp(target - h_lift, min=0.0)
+  Height is measured above the terrain under the foot (TerrainHeightSensor)."""
+  left, right, target, h = _lifted_foot_height(env, command_name, sensor_name, offset)
+  shortfall = torch.clamp(target - h, min=0.0)
   return torch.exp(-(shortfall / std) ** 2) * (left | right).float()
 
 
 def lift_foot_overshoot(
   env: ManagerBasedRlEnv,
   command_name: str,
+  sensor_name: str,
+  offset: float = 0.0,
   margin: float = 0.03,
-  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
 ) -> torch.Tensor:
   """Penalty (m) for lifting the foot more than `margin` above the target."""
-  asset: Entity = env.scene[asset_cfg.name]
-  left, right, target = _lift_targets(env, command_name)
-  h = asset.data.site_pos_w[:, asset_cfg.site_ids, 2] - env.scene.env_origins[:, 2:3]
-  h_lift = torch.where(left, h[:, 0], h[:, 1])
-  return torch.clamp(h_lift - target - margin, min=0.0) * (left | right).float()
+  left, right, target, h = _lifted_foot_height(env, command_name, sensor_name, offset)
+  return torch.clamp(h - target - margin, min=0.0) * (left | right).float()
 
 
 def lift_stance_contact(
@@ -174,3 +176,24 @@ class variable_posture_lift(_variable_posture):
                         - self.default_joint_pos[:, asset_cfg.joint_ids])
     lifted = torch.exp(-torch.mean(err2 / self.std_lift**2, dim=1))
     return torch.where(lift_active(env, lift_command_name), lifted, base)
+
+
+def feet_clearance_terrain(
+  env: ManagerBasedRlEnv,
+  target_height: float,
+  command_name: str,
+  sensor_name: str,
+  offset: float = 0.0,
+  command_threshold: float = 0.01,
+  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+  """|foot height above terrain - target| weighted by foot speed (works on any terrain).
+  asset_cfg.site_names: the foot sites whose horizontal speed weights the cost."""
+  asset: Entity = env.scene[asset_cfg.name]
+  h = env.scene[sensor_name].data.heights - offset
+  v = torch.norm(asset.data.site_lin_vel_w[:, asset_cfg.site_ids, :2], dim=-1)
+  cost = torch.sum(torch.abs(h - target_height) * v, dim=1)
+  return cost * (_total_command(env, command_name) > command_threshold).float()
+
+
+__all__ += ["feet_clearance_terrain"]

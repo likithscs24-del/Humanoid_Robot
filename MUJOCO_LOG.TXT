@@ -32,3 +32,19 @@ WARNING Sat Nov 28 17:52:46 2026: OpenGL error 0x502 in or before mjr_makeContex
 
 WARNING Sat Nov 28 20:16:42 2026: OpenGL error 0x502 in or before mjr_makeContext
 
+WARNING Sat Nov 28 22:02:03 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:04:36 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:05:34 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:07:15 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:10:35 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:13:23 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:14:26 2026: OpenGL error 0x502 in or before mjr_makeContext
+
+WARNING Sat Nov 28 22:15:27 2026: OpenGL error 0x502 in or before mjr_makeContext
+

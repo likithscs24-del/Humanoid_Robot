@@ -1,14 +1,22 @@
 """Run a trained OP3 policy (mjlab / RSL-RL checkpoint) under script control.
 
-Used by the challenges. The command terms are frozen (no random resampling) and the
-script writes them directly: stand, walk, turn to a heading, lift a leg. Pushes are
-real forces on the torso (xfrc_applied). Terminations are switched off, so the episode
-never resets by itself; falls are detected here instead.
+Shared helper for the challenge scripts (L1.py now, later ones can import it too).
+The command terms are frozen (no random resampling) and the script writes them directly:
+stand, walk, turn to a heading, lift a leg. Pushes are real forces on the torso
+(xfrc_applied). Terminations are switched off, so the episode never resets by itself;
+falls are detected here instead.
 
 Checkpoint selection (when --checkpoint is not given): the newest model_<iter>.pt in
-logs/rsl_rl/op3_skills/, else in logs/rsl_rl/op3_velocity/. The task is chosen from the
-checkpoint's network size: 50 actor inputs -> Robotis-OP3-Skills (can lift a leg),
-47 -> Robotis-OP3-Flat (walk / turn only).
+logs/rsl_rl/op3_skills/, else in logs/rsl_rl/op3_velocity/ (older walking-only models).
+
+Terrain: `terrain="flat"` (default), "incline" or "rough" picks the world the challenge
+runs in (tasks Robotis-OP3-Flat / -Incline / -Rough). Any op3_skills model works on any
+terrain, because all three tasks have the same observations.
+
+Network size tells what the model can do:
+  50 actor inputs: walk, turn, lift a leg (current tasks)
+  47 actor inputs: an older walking-only model (no lift command): it is run in the same
+                   world with the lift command removed; robot.can_lift is False.
 """
 from __future__ import annotations
 
@@ -30,7 +38,8 @@ from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper  # noqa: E402
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls  # noqa: E402
 
 LOG_ROOT = ROOT / "logs" / "rsl_rl"
-TASK_BY_INPUTS = {50: "Robotis-OP3-Skills", 47: "Robotis-OP3-Flat"}
+SKILLS_INPUTS, WALK_ONLY_INPUTS = 50, 47
+TERRAINS = ("flat", "incline", "rough")
 FALL_TILT = math.radians(50.0)
 FALL_HEIGHT = 0.17
 
@@ -59,19 +68,35 @@ def _load_agent_cfg(checkpoint: Path, task: str) -> dict:
   return load_saved_agent_config(checkpoint, asdict(load_rl_cfg(task)))
 
 
+def _strip_lift(cfg) -> None:
+  """Make a current task look like the old walking-only task (47 actor inputs)."""
+  cfg.commands.pop("lift", None)
+  for group in cfg.observations.values():
+    group.terms.pop("lift_command", None)
+  for name in [n for n in cfg.rewards if n.startswith("lift_")]:
+    cfg.rewards.pop(name)
+
+
 class PolicyRobot:
-  def __init__(self, checkpoint: str | Path | None = None, device: str | None = None):
+  def __init__(self, checkpoint: str | Path | None = None, device: str | None = None,
+               terrain: str = "flat"):
+    if terrain not in TERRAINS:
+      raise ValueError(f"terrain must be one of {TERRAINS}")
     self.checkpoint = Path(checkpoint).expanduser().resolve() if checkpoint else find_checkpoint()
     self.device = device or ("cuda:0" if torch.cuda.is_available() else "cpu")
     ck = torch.load(self.checkpoint, weights_only=False, map_location="cpu")
     n_in = ck["actor_state_dict"]["mlp.0.weight"].shape[1]
-    if n_in not in TASK_BY_INPUTS:
-      raise ValueError(f"Checkpoint has {n_in} actor inputs; expected 47 (Flat) or 50 (Skills).")
-    self.task = TASK_BY_INPUTS[n_in]
-    self.can_lift = self.task == "Robotis-OP3-Skills"
+    if n_in not in (SKILLS_INPUTS, WALK_ONLY_INPUTS):
+      raise ValueError(f"Checkpoint has {n_in} actor inputs; expected {SKILLS_INPUTS} "
+                       f"(op3_skills) or {WALK_ONLY_INPUTS} (older walking-only model).")
+    self.terrain = terrain
+    self.task = f"Robotis-OP3-{terrain.capitalize()}"
+    self.can_lift = n_in == SKILLS_INPUTS
     self.iteration = int(ck.get("iter", 0))
 
     cfg = load_env_cfg(self.task, play=True)
+    if not self.can_lift:
+      _strip_lift(cfg)
     cfg.scene.num_envs = 1
     cfg.terminations = {}  # never auto-reset; falls are detected by fallen()
     for name in ("push_robot",):
@@ -129,8 +154,8 @@ class PolicyRobot:
 
   def lift(self, side: str, height: float):
     if not self.can_lift:
-      raise RuntimeError("This checkpoint was trained without the lift skill "
-                         "(Robotis-OP3-Flat). Train Robotis-OP3-Skills with --init-from.")
+      raise RuntimeError("This is an older walking-only model (no lift skill). Train a current "
+                         "task with --init-from <this model> to add it.")
     self.twist.set_stand()
     self.lift_term.set_lift(side, height)
 
@@ -185,9 +210,9 @@ class PolicyRobot:
     return self.tilt() > FALL_TILT or self.base_pos()[2] < FALL_HEIGHT
 
   def describe(self) -> str:
-    skills = "walk, turn, lift a leg" if self.can_lift else "walk, turn (no lift skill)"
+    skills = "walk, turn, lift a leg" if self.can_lift else "walk, turn (older walking-only model)"
     return (f"policy {self.checkpoint.relative_to(ROOT) if self.checkpoint.is_relative_to(ROOT) else self.checkpoint}"
-            f"  [task {self.task}, iteration {self.iteration}, skills: {skills}, device {self.device}]")
+            f"  [terrain {self.terrain}, iteration {self.iteration}, skills: {skills}, device {self.device}]")
 
 
 def wrap(a: float) -> float:

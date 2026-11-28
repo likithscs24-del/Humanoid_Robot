@@ -38,3 +38,15 @@ def foot_height_flat(
   """Foot site height above the env origin (valid on flat ground)."""
   asset: Entity = env.scene[asset_cfg.name]
   return asset.data.site_pos_w[:, asset_cfg.site_ids, 2] - env.scene.env_origins[:, 2:3]
+
+
+def foot_height_terrain(env: ManagerBasedRlEnv, sensor_name: str, offset: float = 0.0) -> torch.Tensor:
+  """Sole height above the terrain right under each foot [B, 2] (left, right).
+
+  Uses a TerrainHeightSensor whose ray origins sit `offset` m above the soles, so this is
+  correct on slopes and bumps, not only on flat ground.
+  """
+  return env.scene[sensor_name].data.heights - offset
+
+
+__all__ += ["foot_height_terrain"]

@@ -10,7 +10,8 @@ in get_spec() so the menagerie files stay untouched:
     subtree angular momentum sensor on `body_link` are added
   * collision geoms are unnamed: they are named <body>_collision<i> and the four sole
     boxes l_foot1/2_collision, r_foot1/2_collision
-  * foot sites l_foot / r_foot are added under the soles
+  * foot sites l_foot / r_foot are added under the soles, plus l_foot_ray / r_foot_ray
+    2 cm above them as origins for the terrain-height sensor
 
 Only the 12 leg joints are driven by the policy. Head and arm servos stay in the
 articulation so they hold the default (arms-down) posture, but receive no actions.
@@ -31,6 +32,7 @@ from src import PROJECT_ROOT
 ##
 
 OP3_XML: Path = PROJECT_ROOT / "mujoco_menagerie" / "robotis_op3" / "op3.xml"
+FOOT_RAY_OFFSET = 0.02  # m, ray sites sit this far above the sole
 
 OP3_LEG_JOINTS = (
   "l_hip_yaw", "l_hip_roll", "l_hip_pitch", "l_knee", "l_ank_pitch", "l_ank_roll",
@@ -90,6 +92,9 @@ def get_spec() -> mujoco.MjSpec:
   for side, sign in (("l", 1.0), ("r", -1.0)):
     body = spec.body(f"{side}_ank_roll_link")
     body.add_site(name=f"{side}_foot", pos=[0.024, sign * 0.0125, -0.0305])
+    # Ray origin for the terrain-height sensor: foot centre, FOOT_RAY_OFFSET above the sole
+    # (a ray starting exactly at the sole could start inside the ground).
+    body.add_site(name=f"{side}_foot_ray", pos=[0.024, sign * 0.0125, -0.0305 + FOOT_RAY_OFFSET])
 
   # 4. Sensors (names are prefixed with "robot/" by mjlab).
   S, O = mujoco.mjtSensor, mujoco.mjtObj

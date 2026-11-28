@@ -1,12 +1,18 @@
-"""Base velocity-tracking task configuration (flat ground).
+"""Base velocity-tracking task configuration for three terrains: flat, incline, rough.
 
 Same structure as unitree_rl_mjlab's velocity_env_cfg.py: a factory that returns a
 ManagerBasedRlEnvCfg, which robot-specific configs (config/<robot>/env_cfgs.py)
 then customise. Values marked "Set per-robot" are filled in by the robot config.
-Speeds, heights and push strengths are sized for a ~0.3 m, 3 kg humanoid.
+Speeds, heights, slopes, bumps and push strengths are sized for a ~0.3 m, 3 kg humanoid.
+
+The observations are the same on every terrain (the policy is blind: no height map),
+so one network can be trained on flat ground and then continued on incline / rough.
+Foot heights come from a terrain-height sensor (rays under each foot), so foot
+clearance and lift-height terms are measured from the ground under the foot.
 """
 
 import math
+from dataclasses import replace
 
 import src.tasks.velocity.mdp as mdp
 from mjlab.envs import ManagerBasedRlEnvCfg
@@ -22,17 +28,81 @@ from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.scene import SceneCfg
+from mjlab.sensor import RingPatternCfg, TerrainHeightSensorCfg
 from mjlab.sim import MujocoCfg, SimulationCfg
 from mjlab.terrains import TerrainEntityCfg
+from mjlab.terrains.config import flat as flat_tile
+from mjlab.terrains.config import hf_pyramid_slope, hf_pyramid_slope_inv, random_rough, wave_terrain
+from mjlab.terrains.terrain_generator import TerrainGeneratorCfg
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 from src.tasks.velocity.mdp import UniformVelocityCommandCfg
 
 GAIT_PERIOD = 0.6  # s, same period as the hand-tuned gait in src/motion/gait_generator.py
+TERRAINS = ("flat", "incline", "rough")
+
+# Terrain grids. Each tile is 4 x 4 m; rows get harder (difficulty 0 -> 1) and the
+# terrain-level curriculum moves robots up a row when they walk far enough.
+# slope_range is rise/run (0.25 = 14 deg); heights are metres (OP3 lifts its feet ~3 cm).
+INCLINE_TERRAINS_CFG = TerrainGeneratorCfg(
+  size=(4.0, 4.0),
+  border_width=8.0,
+  num_rows=8,
+  num_cols=10,
+  curriculum=True,
+  sub_terrains={
+    "flat": flat_tile(proportion=0.1),
+    "slope_up": hf_pyramid_slope(proportion=0.45, slope_range=(0.0, 0.25), platform_width=1.0),
+    "slope_down": hf_pyramid_slope_inv(proportion=0.45, slope_range=(0.0, 0.25), platform_width=1.0),
+  },
+  add_lights=True,
+)
+
+ROUGH_TERRAINS_CFG = TerrainGeneratorCfg(
+  size=(4.0, 4.0),
+  border_width=8.0,
+  num_rows=8,
+  num_cols=10,
+  curriculum=True,
+  sub_terrains={
+    "flat": flat_tile(proportion=0.1),
+    "random_rough": random_rough(proportion=0.4, noise_range=(0.0, 0.02), noise_step=0.005),
+    "waves": wave_terrain(proportion=0.2, amplitude_range=(0.0, 0.03), num_waves=6),
+    "slope_up": hf_pyramid_slope(proportion=0.15, slope_range=(0.0, 0.15), platform_width=1.0),
+    "slope_down": hf_pyramid_slope_inv(proportion=0.15, slope_range=(0.0, 0.15), platform_width=1.0),
+  },
+  add_lights=True,
+)
 
 
-def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
-  """Create base velocity tracking task configuration."""
+def _terrain_cfg(terrain: str) -> TerrainEntityCfg:
+  if terrain == "flat":
+    return TerrainEntityCfg(terrain_type="plane")
+  gen = {"incline": INCLINE_TERRAINS_CFG, "rough": ROUGH_TERRAINS_CFG}[terrain]
+  return TerrainEntityCfg(terrain_type="generator", terrain_generator=replace(gen),
+                          max_init_terrain_level=2)
+
+
+def make_velocity_env_cfg(terrain: str = "flat") -> ManagerBasedRlEnvCfg:
+  """Create base velocity tracking task configuration on `terrain` (flat/incline/rough)."""
+  if terrain not in TERRAINS:
+    raise ValueError(f"terrain must be one of {TERRAINS}, got {terrain!r}")
+  uneven = terrain != "flat"
+
+  ##
+  # Sensors
+  ##
+
+  foot_height_scan = TerrainHeightSensorCfg(
+    name="foot_height_scan",
+    frame=(),  # Set per-robot: one ray-origin site per foot.
+    pattern=RingPatternCfg.single_ring(radius=0.03, num_samples=6),
+    ray_alignment="yaw",
+    max_distance=1.0,
+    exclude_parent_body=True,
+    include_geom_groups=(0,),  # terrain only
+    debug_vis=False,
+  )
 
   ##
   # Observations
@@ -91,8 +161,8 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
     "joint_vel": ObservationTermCfg(func=mdp.joint_vel_rel),
     "actions": ObservationTermCfg(func=mdp.last_action),
     "foot_height": ObservationTermCfg(
-      func=mdp.foot_height_flat,
-      params={"asset_cfg": SceneEntityCfg("robot", site_names=())},  # Set per-robot.
+      func=mdp.foot_height_terrain,
+      params={"sensor_name": "foot_height_scan", "offset": 0.0},  # offset set per-robot
     ),
     "foot_air_time": ObservationTermCfg(
       func=mdp.foot_air_time,
@@ -296,12 +366,14 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
       },
     ),
     "foot_clearance": RewardTermCfg(
-      func=mdp.feet_clearance_flat,
+      func=mdp.feet_clearance_terrain,
       weight=-1.0,
       params={
         "target_height": 0.03,
         "command_name": "twist",
         "command_threshold": 0.1,
+        "sensor_name": "foot_height_scan",
+        "offset": 0.0,  # Set per-robot.
         "asset_cfg": SceneEntityCfg("robot", site_names=()),  # Set per-robot.
       },
     ),
@@ -346,6 +418,10 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
       params={"limit_angle": math.radians(60.0)},
     ),
   }
+  if uneven:
+    terminations["out_of_terrain_bounds"] = TerminationTermCfg(
+      func=mdp.out_of_terrain_bounds, time_out=True
+    )
 
   ##
   # Curriculum: start with slow commands, widen after 3000 iterations x 24 steps.
@@ -363,6 +439,11 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
       },
     ),
   }
+  if uneven:
+    # move robots to harder rows when they walk far enough, easier rows when they don't
+    curriculum["terrain_levels"] = CurriculumTermCfg(
+      func=mdp.terrain_levels_vel, params={"command_name": "twist"}
+    )
 
   ##
   # Assemble and return
@@ -370,8 +451,8 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
 
   return ManagerBasedRlEnvCfg(
     scene=SceneCfg(
-      terrain=TerrainEntityCfg(terrain_type="plane"),
-      sensors=(),
+      terrain=_terrain_cfg(terrain),
+      sensors=(foot_height_scan,),
       num_envs=1,
       extent=1.0,
     ),

@@ -1,4 +1,8 @@
-"""RL configuration for the ROBOTIS OP3 velocity task (RSL-RL PPO)."""
+"""RL configuration for the ROBOTIS OP3 tasks (RSL-RL PPO).
+
+All tasks save to the same experiment folder, logs/rsl_rl/op3_skills/,
+with the terrain in the run name: logs/rsl_rl/op3_skills/<date_time>_flat/
+"""
 
 from mjlab.rl import (
   RslRlModelCfg,
@@ -6,12 +10,14 @@ from mjlab.rl import (
   RslRlPpoAlgorithmCfg,
 )
 
+EXPERIMENT = "op3_skills"
 
-def robotis_op3_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
-  """Create RL runner configuration for the OP3 velocity task."""
+
+def robotis_op3_ppo_runner_cfg(terrain: str = "flat") -> RslRlOnPolicyRunnerCfg:
+  """PPO settings shared by every OP3 task."""
   return RslRlOnPolicyRunnerCfg(
     actor=RslRlModelCfg(
-      hidden_dims=(256, 128, 64),  # smaller than G1 (12 actions instead of 29)
+      hidden_dims=(256, 128, 64),
       activation="elu",
       obs_normalization=True,
       distribution_cfg={
@@ -39,17 +45,10 @@ def robotis_op3_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
-    experiment_name="op3_velocity",  # -> logs/rsl_rl/op3_velocity/<date_time>/
+    experiment_name=EXPERIMENT,   # -> logs/rsl_rl/op3_skills/
+    run_name=terrain,             # -> <date_time>_flat
     logger="tensorboard",
     save_interval=100,
     num_steps_per_env=24,
-    max_iterations=6001,
+    max_iterations=3001,
   )
-
-
-def robotis_op3_skills_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
-  """Same PPO settings, separate log folder: logs/rsl_rl/op3_skills/."""
-  cfg = robotis_op3_ppo_runner_cfg()
-  cfg.experiment_name = "op3_skills"
-  cfg.max_iterations = 3001  # fine-tuning on top of a walking policy
-  return cfg
