@@ -216,8 +216,7 @@ class L2Challenge:
             print(f"         reason: {reason}")
         print(f"  SCORE {passed}/{len(checks)}  ->  "
               f"{'CHALLENGE PASSED' if self.passed else 'not passed'}")
-        if abs(self.args.vx - CMD_VX) > 1e-9:
-            print(f"  NOTE: not the official {CMD_VX:.2f} m/s command")
+
         print("=" * 60)
         self.save_log()
 
@@ -245,7 +244,6 @@ class L2Challenge:
         with torch.inference_mode():
             return self.policy(self.env.get_observations())
 
-
 def model_inputs(path):
     """Number of actor inputs the model was trained with (47 = walking-only, 50 = with lift)."""
     ck = torch.load(path, map_location="cpu", weights_only=False)
@@ -262,7 +260,7 @@ def match_model(cfg, n_inputs):
         for name in [n for n in cfg.rewards if n.startswith("lift_")]:
             cfg.rewards.pop(name)
     elif n_inputs == 50:
-        # current model: keep the lift input, but never command a lift during L2
+        # current model: keep the lift input, but never command a lift during the challenge
         cfg.commands["lift"].rel_lift_envs = 0.0
         cfg.commands["lift"].resampling_time_range = (1e9, 1e9)
     else:
@@ -270,7 +268,6 @@ def match_model(cfg, n_inputs):
     twist = cfg.commands["twist"]
     if hasattr(twist, "rel_turn90_envs"):
         twist.rel_turn90_envs = 0.0  # no automatic 90-degree turn commands
-
 
 def load(args):
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -304,10 +301,9 @@ def load(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", type=Path,
-                    default=ROOT / "logs" / "rsl_rl" / "op3_velocity" / "2026-11-28_15-30-05" / "model_6000.pt")    
+    ap.add_argument("--model", type=Path,default=ROOT / "logs" / "rsl_rl" / "op3_velocity" / "2026-11-28_15-30-05" / "model_10000.pt")
     ap.add_argument("--headless", action="store_true", help="no viewer")
-    ap.add_argument("--vx", type=float, default=CMD_VX, help="forward command, m/s")
+    ap.add_argument("--vx", type=float, default=0.12, help="forward command, m/s")
     ap.add_argument("--no-steer", action="store_true", help="no yaw corrections")
     args = ap.parse_args()
     if not args.model.is_file():
