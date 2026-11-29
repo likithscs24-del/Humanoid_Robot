@@ -1,0 +1,269 @@
+--- git commit ---
+5fe7df2a43078a2c2e4404ce2e809d931f07132f
+
+
+--- git status ---
+On branch main
+Your branch is up to date with 'origin/main'.
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   MUJOCO_LOG.TXT
+	modified:   src/tasks/velocity/config/op3/__init__.py
+	modified:   src/tasks/velocity/config/op3/env_cfgs.py
+	modified:   src/tasks/velocity/mdp/events.py
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	Challenges/L2.py
+	Challenges/L3.py
+	Challenges/L4.py
+	challenges/logs/L2_2026-11-28_23-11-18.csv
+	challenges/logs/L2_2026-11-29_00-32-45.csv
+	challenges/logs/L2_policy_2026-11-28_22-40-48.csv
+	challenges/logs/L2_policy_2026-11-29_00-11-09.csv
+	challenges/logs/L3_policy_2026-11-28_23-51-04.csv
+	challenges/logs/L3_policy_2026-11-29_00-19-54.csv
+	challenges/logs/L3a_2026-11-29_00-37-31.csv
+	challenges/logs/L3a_2026-11-29_00-43-00.csv
+	challenges/logs/L3a_2026-11-29_00-46-19.csv
+	challenges/logs/L3a_2026-11-29_00-48-54.csv
+	challenges/logs/L3a_2026-11-29_00-52-27.csv
+	challenges/logs/L3a_2026-11-29_01-01-31.csv
+	challenges/logs/L3b_2026-11-29_01-02-07.csv
+	challenges/logs/L3c_2026-11-29_01-02-31.csv
+	challenges/logs/L4a_2026-11-29_01-51-03.csv
+	challenges/logs/L4b_2026-11-29_01-05-17.csv
+	challenges/logs/L4b_2026-11-29_01-15-48.csv
+	challenges/logs/L4b_2026-11-29_01-52-20.csv
+	challenges/logs/L4b_2026-11-29_02-17-40.csv
+	challenges/logs/L4b_2026-11-29_02-19-47.csv
+	challenges/logs/L4c_2026-11-29_01-06-08.csv
+	challenges/logs/L4c_2026-11-29_01-15-54.csv
+	challenges/logs/L4c_2026-11-29_02-17-54.csv
+	challenges/logs/L4c_2026-11-29_02-19-54.csv
+	logs/rsl_rl/op3_skills/2026-11-29_01-16-31_flat/
+	logs/rsl_rl/op3_skills/2026-11-29_02-32-18_push/
+
+no changes added to commit (use "git add" and/or "git commit -a") 
+
+
+--- git diff ---
+diff --git a/MUJOCO_LOG.TXT b/MUJOCO_LOG.TXT
+index ceb6c8c..fe47d15 100644
+--- a/MUJOCO_LOG.TXT
++++ b/MUJOCO_LOG.TXT
+@@ -48,3 +48,39 @@ WARNING Sat Nov 28 22:14:26 2026: OpenGL error 0x502 in or before mjr_makeContex
+ 
+ WARNING Sat Nov 28 22:15:27 2026: OpenGL error 0x502 in or before mjr_makeContext
+ 
++WARNING Sat Nov 28 22:39:30 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sat Nov 28 23:10:20 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sat Nov 28 23:48:27 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:09:55 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:17:42 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:31:47 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:36:37 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:42:06 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:45:28 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 00:48:04 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 01:00:40 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 01:04:41 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 01:06:03 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 01:15:10 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 01:40:04 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 01:50:40 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 02:16:54 2026: OpenGL error 0x502 in or before mjr_makeContext
++
++WARNING Sun Nov 29 02:18:57 2026: OpenGL error 0x502 in or before mjr_makeContext
++
+diff --git a/src/tasks/velocity/config/op3/__init__.py b/src/tasks/velocity/config/op3/__init__.py
+index 950a6b6..821e7a6 100644
+--- a/src/tasks/velocity/config/op3/__init__.py
++++ b/src/tasks/velocity/config/op3/__init__.py
+@@ -1,10 +1,10 @@
+ from mjlab.tasks.registry import register_mjlab_task
+ from src.tasks.velocity.rl import VelocityOnPolicyRunner
+ 
+-from .env_cfgs import robotis_op3_env_cfg
++from .env_cfgs import robotis_op3_env_cfg, robotis_op3_push_env_cfg
+ from .rl_cfg import robotis_op3_ppo_runner_cfg
+ 
+-# Only flat ground for now. To add slopes / rough ground later: ("flat", "incline", "rough")
++# Robotis-OP3-Flat
+ for terrain in ("flat",):
+   register_mjlab_task(
+     task_id=f"Robotis-OP3-{terrain.capitalize()}",
+@@ -13,3 +13,12 @@ for terrain in ("flat",):
+     rl_cfg=robotis_op3_ppo_runner_cfg(terrain),
+     runner_cls=VelocityOnPolicyRunner,
+   )
++
++# Robotis-OP3-Push: flat ground with strong pushes (balance / recovery steps)
++register_mjlab_task(
++  task_id="Robotis-OP3-Push",
++  env_cfg=robotis_op3_push_env_cfg(),
++  play_env_cfg=robotis_op3_push_env_cfg(play=True),
++  rl_cfg=robotis_op3_ppo_runner_cfg("push"),
++  runner_cls=VelocityOnPolicyRunner,
++)
+\ No newline at end of file
+diff --git a/src/tasks/velocity/config/op3/env_cfgs.py b/src/tasks/velocity/config/op3/env_cfgs.py
+index e76fb0e..c8f3b84 100644
+--- a/src/tasks/velocity/config/op3/env_cfgs.py
++++ b/src/tasks/velocity/config/op3/env_cfgs.py
+@@ -1,12 +1,12 @@
+-"""ROBOTIS OP3 environment configurations: Flat, Incline and Rough.
++"""ROBOTIS OP3 environment configurations: Flat, Incline, Rough and Push.
+ 
+ Every task has the same skills and the same observations:
+   * walk / turn to a velocity command (forward, sideways, turning)
+   * turn 90 degrees in place (heading commands)
+   * lift one leg to a commanded height and balance on the other
+   * recover from pushes
+-Only the ground differs. Because the observations are identical, a checkpoint from one
+-terrain can be resumed on another (e.g. train Flat, then continue on Incline, then Rough).
++Only the ground (and for Push, the push strength) differs. Because the observations are
++identical, a checkpoint from one task can be continued on another.
+ Head and arms are not controlled: their servos hold the arms-down pose.
+ 
+ Observation layout (actor 50 = 47 walking inputs + 3 lift-command inputs at the END),
+@@ -73,6 +73,8 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
+   cfg.scene.sensors = (cfg.scene.sensors or ()) + (feet_ground_cfg, self_collision_cfg)
+ 
+   # ------------------------------------------------------------------ actions
++  # Policy drives the 12 leg servos only. Head and arm servos are in the
++  # articulation but not in the action term, so they hold the default posture.
+   joint_pos_action = cfg.actions["joint_pos"]
+   assert isinstance(joint_pos_action, JointPositionActionCfg)
+   joint_pos_action.actuator_names = OP3_LEG_JOINTS
+@@ -99,6 +101,7 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
+ 
+   # ------------------------------------------------------------------ observations
+   cfg.observations["critic"].terms["foot_height"].params["offset"] = FOOT_RAY_OFFSET
++  # Observe only the leg joints (head/arm joints are constant).
+   for group in ("actor", "critic"):
+     for term in ("joint_pos", "joint_vel"):
+       cfg.observations[group].terms[term].params["asset_cfg"] = SceneEntityCfg(
+@@ -116,6 +119,8 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
+   cfg.events["reset_robot_joints"].params["asset_cfg"].joint_names = OP3_LEG_JOINTS
+ 
+   # ------------------------------------------------------------------ rewards
++  # Posture std per joint (rad): loose where the stride needs motion (hip pitch, knee),
++  # tight for roll joints that keep lateral balance; looser still while a leg is lifted.
+   legs = r"^(l|r)_(hip|knee|ank).*"
+   pose = cfg.rewards["pose"]
+   cfg.rewards["pose"] = RewardTermCfg(
+@@ -169,6 +174,8 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
+   )
+ 
+   # ------------------------------------------------------------------ curriculum
++  # Command ranges from the start (continuing from a walking policy). The terrain-level
++  # curriculum (incline / rough) is kept from the base config.
+   cfg.curriculum["command_vel"] = CurriculumTermCfg(
+     func=mdp.commands_vel,
+     params={
+@@ -188,12 +195,48 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
+     twist.ranges.lin_vel_y = (-0.05, 0.05)
+     twist.ranges.ang_vel_z = (-0.6, 0.6)
+     if cfg.scene.terrain.terrain_generator is not None:
++      # show all difficulty levels side by side
+       cfg.scene.terrain.terrain_generator.curriculum = False
+       cfg.scene.terrain.max_init_terrain_level = None
+ 
+   return cfg
+ 
+ 
++# Push training: flat ground, pushes that grow from 0.3 to 0.9 m/s (forward/back) during training.
++PUSH_EVERY_S = (2.0, 4.0)          # seconds between pushes (base config: 5 - 6 s)
++PUSH_STAGES = [                    # by training iteration (24 env steps per iteration)
++  {"iter": 0,    "x": 0.30, "y": 0.15},
++  {"iter": 400,  "x": 0.45, "y": 0.22},
++  {"iter": 800,  "x": 0.60, "y": 0.30},
++  {"iter": 1200, "x": 0.75, "y": 0.37},
++  {"iter": 1600, "x": 0.90, "y": 0.45},
++]
++PUSH_STANDING_ENVS = 0.3           # share of robots commanded to stand (base: 0.1)
++
++
++def robotis_op3_push_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
++  """Flat task with strong pushes, to learn balance and recovery steps (standing and walking)."""
++  cfg = robotis_op3_env_cfg("flat", play)
++  if play:
++    return cfg  # play: no random pushes (scripts apply their own)
++  push = cfg.events["push_robot"]
++  push.interval_range_s = PUSH_EVERY_S
++  first = PUSH_STAGES[0]
++  push.params["velocity_range"]["x"] = (-first["x"], first["x"])
++  push.params["velocity_range"]["y"] = (-first["y"], first["y"])
++  cfg.curriculum["push_strength"] = CurriculumTermCfg(
++    func=mdp.push_strength,
++    params={
++      "event_name": "push_robot",
++      "stages": [{"step": st["iter"] * 24, "x": st["x"], "y": st["y"]} for st in PUSH_STAGES],
++    },
++  )
++  cfg.commands["twist"].rel_standing_envs = PUSH_STANDING_ENVS
++  # a catching step moves the legs away from the default pose: penalise that less
++  cfg.rewards["stand_still"].weight *= 0.5
++  return cfg
++
++
+ def robotis_op3_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+   return robotis_op3_env_cfg("flat", play)
+ 
+diff --git a/src/tasks/velocity/mdp/events.py b/src/tasks/velocity/mdp/events.py
+index 2a30c25..2bd5b35 100644
+--- a/src/tasks/velocity/mdp/events.py
++++ b/src/tasks/velocity/mdp/events.py
+@@ -10,7 +10,7 @@ from mjlab.managers.scene_entity_config import SceneEntityCfg
+ if TYPE_CHECKING:
+   from mjlab.envs import ManagerBasedRlEnv
+ 
+-__all__ = ["hold_default_posture"]
++__all__ = ["hold_default_posture", "push_strength"]
+ 
+ 
+ def hold_default_posture(
+@@ -31,3 +31,23 @@ def hold_default_posture(
+     joint_ids = torch.as_tensor(joint_ids, device=env.device, dtype=torch.long)
+   default = asset.data.default_joint_pos[env_ids][:, joint_ids]
+   asset.set_joint_position_target(default, joint_ids=joint_ids, env_ids=env_ids)
++
++
++def push_strength(
++  env: ManagerBasedRlEnv,
++  env_ids: torch.Tensor,
++  event_name: str,
++  stages: list[dict],
++) -> dict[str, torch.Tensor]:
++  """Curriculum: make the random pushes stronger as training goes on.
++
++  stages: [{"step": env_steps, "x": max m/s forward/back, "y": max m/s sideways}, ...]
++  The last stage whose "step" has been reached sets the push range (uniform in [-max, max]).
++  """
++  del env_ids  # Unused.
++  rng = env.event_manager.get_term_cfg(event_name).params["velocity_range"]
++  for stage in stages:
++    if env.common_step_counter >= stage["step"]:
++      rng["x"] = (-stage["x"], stage["x"])
++      rng["y"] = (-stage["y"], stage["y"])
++  return {"push_x_max": torch.tensor(rng["x"][1]), "push_y_max": torch.tensor(rng["y"][1])}
+\ No newline at end of file

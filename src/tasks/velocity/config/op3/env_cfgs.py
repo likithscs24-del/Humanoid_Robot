@@ -1,12 +1,12 @@
-"""ROBOTIS OP3 environment configurations: Flat, Incline and Rough.
+"""ROBOTIS OP3 environment configurations: Flat, Incline, Rough and Push.
 
 Every task has the same skills and the same observations:
   * walk / turn to a velocity command (forward, sideways, turning)
   * turn 90 degrees in place (heading commands)
   * lift one leg to a commanded height and balance on the other
   * recover from pushes
-Only the ground differs. Because the observations are identical, a checkpoint from one
-terrain can be resumed on another (e.g. train Flat, then continue on Incline, then Rough).
+Only the ground (and for Push, the push strength) differs. Because the observations are
+identical, a checkpoint from one task can be continued on another.
 Head and arms are not controlled: their servos hold the arms-down pose.
 
 Observation layout (actor 50 = 47 walking inputs + 3 lift-command inputs at the END),
@@ -73,6 +73,8 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
   cfg.scene.sensors = (cfg.scene.sensors or ()) + (feet_ground_cfg, self_collision_cfg)
 
   # ------------------------------------------------------------------ actions
+  # Policy drives the 12 leg servos only. Head and arm servos are in the
+  # articulation but not in the action term, so they hold the default posture.
   joint_pos_action = cfg.actions["joint_pos"]
   assert isinstance(joint_pos_action, JointPositionActionCfg)
   joint_pos_action.actuator_names = OP3_LEG_JOINTS
@@ -99,6 +101,7 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
 
   # ------------------------------------------------------------------ observations
   cfg.observations["critic"].terms["foot_height"].params["offset"] = FOOT_RAY_OFFSET
+  # Observe only the leg joints (head/arm joints are constant).
   for group in ("actor", "critic"):
     for term in ("joint_pos", "joint_vel"):
       cfg.observations[group].terms[term].params["asset_cfg"] = SceneEntityCfg(
@@ -116,6 +119,8 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
   cfg.events["reset_robot_joints"].params["asset_cfg"].joint_names = OP3_LEG_JOINTS
 
   # ------------------------------------------------------------------ rewards
+  # Posture std per joint (rad): loose where the stride needs motion (hip pitch, knee),
+  # tight for roll joints that keep lateral balance; looser still while a leg is lifted.
   legs = r"^(l|r)_(hip|knee|ank).*"
   pose = cfg.rewards["pose"]
   cfg.rewards["pose"] = RewardTermCfg(
@@ -169,6 +174,8 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
   )
 
   # ------------------------------------------------------------------ curriculum
+  # Command ranges from the start (continuing from a walking policy). The terrain-level
+  # curriculum (incline / rough) is kept from the base config.
   cfg.curriculum["command_vel"] = CurriculumTermCfg(
     func=mdp.commands_vel,
     params={
@@ -188,9 +195,46 @@ def robotis_op3_env_cfg(terrain: str = "flat", play: bool = False) -> ManagerBas
     twist.ranges.lin_vel_y = (-0.05, 0.05)
     twist.ranges.ang_vel_z = (-0.6, 0.6)
     if cfg.scene.terrain.terrain_generator is not None:
+      # show all difficulty levels side by side
       cfg.scene.terrain.terrain_generator.curriculum = False
       cfg.scene.terrain.max_init_terrain_level = None
 
+  return cfg
+
+
+# Push training: flat ground, pushes that grow from 0.3 to 0.9 m/s (forward/back) during training.
+PUSH_EVERY_S = (2.0, 4.0)          # seconds between pushes (base config: 5 - 6 s)
+PUSH_STAGES = [                    # by training iteration (24 env steps per iteration)
+  {"iter": 0,    "x": 0.30, "y": 0.15},
+  {"iter": 400,  "x": 0.45, "y": 0.22},
+  {"iter": 800,  "x": 0.60, "y": 0.30},
+  {"iter": 1200, "x": 0.75, "y": 0.37},
+  {"iter": 1600, "x": 0.90, "y": 0.45},
+]
+PUSH_STANDING_ENVS = 0.3           # share of robots commanded to stand (base: 0.1)
+
+
+def robotis_op3_push_env_cfg(play: bool = False, terrain: str = "flat") -> ManagerBasedRlEnvCfg:
+  """Strong pushes on `terrain` ("flat" or "incline"), to learn balance and recovery steps
+  (standing and walking); on "incline" it also learns to walk up and down slopes."""
+  cfg = robotis_op3_env_cfg(terrain, play)
+  if play:
+    return cfg  # play: no random pushes (scripts apply their own)
+  push = cfg.events["push_robot"]
+  push.interval_range_s = PUSH_EVERY_S
+  first = PUSH_STAGES[0]
+  push.params["velocity_range"]["x"] = (-first["x"], first["x"])
+  push.params["velocity_range"]["y"] = (-first["y"], first["y"])
+  cfg.curriculum["push_strength"] = CurriculumTermCfg(
+    func=mdp.push_strength,
+    params={
+      "event_name": "push_robot",
+      "stages": [{"step": st["iter"] * 24, "x": st["x"], "y": st["y"]} for st in PUSH_STAGES],
+    },
+  )
+  cfg.commands["twist"].rel_standing_envs = PUSH_STANDING_ENVS
+  # a catching step moves the legs away from the default pose: penalise that less
+  cfg.rewards["stand_still"].weight *= 0.5
   return cfg
 
 

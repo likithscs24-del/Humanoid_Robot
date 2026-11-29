@@ -1,175 +1,221 @@
-<<<<<<< HEAD
-# OP3 lower-body control in MuJoCo
+# OP3 MuJoCo: Setup, Training and Challenges
 
-This project controls the legs of the ROBOTIS OP3 humanoid in MuJoCo: analytic leg IK, a parametric walking gait, IMU balance feedback, ZMP and CoM monitoring, fall detection, and a PPO training setup. **Head and arm control are left out.** Those 8 servos hold a fixed posture: arms down, head level.
+## Overview
 
-Everything below is based on the model metadata dump (`Model: op3 scene`, 20 actuators, 21 joints, 22 bodies, 51 geoms, dt 0.002 s). The numbers were checked against `op3.xml` from `mujoco_menagerie/robotis_op3`.
+This project teaches a simulated **ROBOTIS OP3** humanoid to walk using reinforcement learning,
+then tests it on a set of challenges (L1 to L4): walking a set distance, steering, turning,
+climbing a slope and surviving pushes.
 
----
+**Robot.** The OP3 model comes from MuJoCo Menagerie (`op3.xml`). It has 20 servos; the
+trained policy controls the **12 leg joints**, while the head and arm servos hold a fixed pose.
 
-## 1. What the metadata says, and what it means for the build
+**Training.** Training uses `mjlab` (simulation environments) with **RSL-RL PPO**. About 1024
+robots train in parallel. Each robot gets random walking commands (forward, sideways, turning
+speed) and is rewarded for following them while staying upright with a clean gait. It is
+penalised for falling, slipping and jerky motion. Random pushes, friction and start poses make
+the result robust.
 
-| Metadata item | Value | What it means for the build |
-|---|---|---|
-| Joint 0 | `type 0` (free), qpos 0–6, dof 0–5 | The base floats. The robot is not fixed to the world, so balance is a real problem. qpos[0:3] is the position and qpos[3:7] is the wxyz quaternion. |
-| Joints 1–20 | `type 3` (hinge), qpos 7–26, dof 6–25 | 20 revolute servos (Dynamixel XM430). 12 are legs: **joints 9–20 / qpos 15–26 / actuators 8–19**. |
-| `limited: False`, `range: None` | every hinge | **The simulator has no joint limits.** Limits are enforced in software (`config/robot.yaml → joint_limits`, `JointController`). |
-| Actuators 0–19 | ctrlrange ±π, same order as hinges | Position servos. `ctrl[i]` is a target angle in rad. From op3.xml: `kp = 21.1`, **force limit ±5 Nm**, joint damping 1.084, armature 0.045. |
-| Sensors | **none** | There is no IMU and no foot sensing. `build_model()` adds gyro, accelerometer and framequat on the `torso` site, plus touch sensors under each foot. It uses `MjSpec`, so the menagerie files are not changed. |
-| Sites | `torso` only | This is the IMU mount point, aligned with `body_link`. |
-| Geoms | 51: floor plus 50 robot geoms (unnamed) | Visual meshes, collision meshes (`*c` names) and **two thin boxes per foot** (127 × 78 mm footprint). Only the boxes touch the floor in practice. |
-| Timestep | 0.002 s (500 Hz) | The controller runs at 8 ms (125 Hz, the OP3's real control period), which is 4 physics substeps per control step. |
-| Keyframes | 0 | There is no standing pose. `reset_to_stand()` computes one with IK and puts the soles on the floor. `scripts/reset_robot.py --xml` prints a `<keyframe>` you can paste into the model. |
-| Mass | 3.147 kg (torso 1.349 kg, each leg ≈ 0.59 kg) | Each leg is almost 19 % of the robot's mass, so the CoM shifts a lot when a leg swings. The gait sways the torso over the stance foot to compensate. |
+**Control architecture.** Control runs in three layers:
 
-The first line of the dump (`scene\00world\00body_link…`) is MuJoCo's names buffer: every name, separated by null bytes. The empty entries are the unnamed geoms.
+| Layer                           | Runs at           | What it does                                                                                                                     |
+|---------------------------------|-------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| Challenge script                | every policy step | Sends velocity commands (walk, turn, stop), keeps the heading and lane, applies pushes, judges pass/fail                         |
+| Learned policy (MLP 256-128-64) | 125 Hz (8 ms)     | Reads tilt, turning rate, gait phase, joint angles/speeds, last action and the command (47 inputs); outputs 12 leg-joint targets |
+| Joint servos (PD)               | 500 Hz (2 ms)     | Drive each leg joint to its target (stiffness 21.1, torque limit 5 Nm)                                                           |
 
-### Leg kinematics (from op3.xml)
+**Challenges.**
 
+| Challenge | Controller                             | Tasks                                                               |
+|-----------|----------------------------------------|---------------------------------------------------------------------|
+| L1        | Hand-tuned (IK gait + balance control) | Survive forward/backward pushes, balance on one leg                 |
+| L2        | Trained policy                         | Walk 3 m at 0.10 m/s with little drift, then stand still            |
+| L3        | Trained policy + heading control       | Course with a 90° turn, walk with sideways pushes, walk at 0.25 m/s |
+| L4        | Trained policy + heading/drift control | Walk up a 5° slope, survive 0.7 m/s pushes while standing           |
+
+Each challenge prints PASS/FAIL with measured values and saves a CSV log in `challenges/logs/`.
+
+**Challenge L1**
+
+<table>
+  <tr>
+    <th align="center">Forward push</th>
+    <th align="center">Backward push</th>
+    <th align="center">Foot lift</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/forward_push.png" alt="Forward push" width="280"></td>
+    <td align="center"><img src="docs/images/backward_push.png" alt="Backward push" width="280"></td>
+    <td align="center"><img src="docs/images/foot_lift.jpg" alt="Foot lift" width="280"></td>
+  </tr>
+</table>
+
+**Challenge 2**
+
+<table>
+  <tr>
+    <th align="center">Forward motion (no hopping, shuffling, sliding)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/motion.png" alt="Forward motion" width="400"></td>
+  </tr>
+</table>
+
+**Challenge 3**
+
+<table>
+  <tr>
+    <th align="center">Forward move and 90° turn</th>
+    <th align="center">Walk with sideways push</th>
+    <th align="center">Accelerated motion</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/3a.png" alt="Forward move and 90 degree turn" width="280"></td>
+    <td align="center"><img src="docs/images/3b.png" alt="Walk with sideways push" width="280"></td>
+    <td align="center"><img src="docs/images/3c.png" alt="Accelerated motion" width="280"></td>
+  </tr>
+</table>
+
+**Challenge 4**
+
+<table>
+  <tr>
+    <th align="center">Moving up an incline</th>
+    <th align="center">Surviving a push with recovery steps</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/4b.png" alt="Moving up an incline" width="400"></td>
+    <td align="center"><img src="docs/images/4c.png" alt="Surviving a push with recovery steps" width="400"></td>
+  </tr>
+</table>
+
+**Project layout.**
+
+```text
+op3_mujoco/
+├── mujoco_menagerie/robotis_op3/   robot model (step 2)
+├── scripts/                        train.py, play.py
+├── src/                            robot setup, tasks, rewards, observations
+├── challenges/                     L1.py ... L4.py
+├── docs/images/                    pictures used in this README
+└── logs/rsl_rl/                    trained models (model_<iter>.pt)
 ```
-body_link ─(0, ±0.035, 0)─► hip_yaw   axis −z
-          ─(−0.024, 0, −0.0285)─► hip_roll  axis −x
-          ─(0.0241, ±0.019, 0)─► hip_pitch axis +y (L) / −y (R)
-          ─(0, 0, −0.11015)─► knee      axis +y (L) / −y (R)       thigh 110.15 mm
-          ─(0, 0, −0.110)──► ank_pitch axis −y (L) / +y (R)       shank 110.0 mm
-          ─(−0.0241, ∓0.019, 0)─► ank_roll  axis +x
-          ─► sole 30.5 mm below the ankle-roll axis
-```
 
-* The hip and ankle axes do not intersect: there is a 24.1 mm x-offset and a 19 mm y-offset between the roll and pitch axes. The IK handles both exactly. The y-offsets cancel between hip and ankle.
-* **The pitch axes are mirrored.** A left-leg pitch command has to be negated for the right leg. The IK hides this, and balance feedback works on foot targets so the signs stay correct.
-* Leg length from hip roll to ankle roll is 220 mm. Standing uses a 200 mm hip height (knees bent about 0.9 rad), which puts the torso about 0.255 m off the floor.
+## Steps for implementation
 
-### Servo realism
+Train a walking policy for the ROBOTIS OP3 with `mjlab`, then run challenges L1 to L4.
+Commands are for Linux / macOS.
 
-`kp = 21.1` with a 5 Nm cap is soft. Standing makes the knees sag about 0.03 rad under gravity, which tips the torso back about 0.05 rad. The controller deals with this by calibrating its attitude reference after the robot settles. Feed-forward gravity compensation is not included.
-
----
-
-## 2. Architecture (head and arms excluded)
-
-```
- GaitGenerator ──foot targets──► BalanceController ──► LegController (IK) ──► JointController ──► MuJoCo
-  (phase, sway,        ▲          (ankle + hip PID       12 joint angles        clamp, rate-limit,
-   swing, steps)       │           on IMU pitch/roll)                            hold head/arms
-                       │                                                                │
-                ImuProcessor ◄── gyro / acc / quat on torso site ◄──────────────────────┘
-                CenterOfMass, ZMPCalculator ◄── contacts       FallDetector ──► MotionController (STAND/WALK/FALLEN)
-```
-
-| File | Role |
-|---|---|
-| `motion/joint_control.py` | Model loading with sensors added, name→index maps, servo targets with software limits and rate limiting, fixed head/arm posture |
-| `motion/leg_control.py` | Exact analytic 6-DOF leg IK (checked against MuJoCo FK to 1e-16 m), torso-lean handling |
-| `motion/gait_generator.py` | Parametric walk: period, double-support ratio, step x/y/yaw, foot lift, lateral sway, start/stop ramp |
-| `motion/motion_controller.py` | Ties everything together at 125 Hz; heading hold; standing reset |
-| `balancing/imu_processing.py` | Roll/pitch/yaw from framequat (sim) or a complementary filter (real robot), gyro low-pass, optional noise |
-| `balancing/center_of_mass.py` | Whole-body CoM, CoM velocity, foot contacts, support polygon, stability margin |
-| `balancing/zmp_calculator.py` | Measured ZMP (contact CoP), LIPM ZMP, capture point |
-| `balancing/pid_controller.py` | PID with gyro-as-derivative input, filtered D term, anti-windup |
-| `balancing/balance_controller.py` | Ankle strategy (foot pitch/roll) and hip strategy (foot shift), optional ZMP term |
-| `balancing/fall_detection.py` | STABLE / WARNING / FALLEN with fall direction |
-| `training/*` | SB3 pipeline (CPU): Gymnasium env (residual or absolute 12-D action), 49-D observation, rewards, termination, PPO train/evaluate |
-| `assets/robots/robotis_op3/op3_constants.py` | mjlab robot config: fixes the menagerie model (actuators, joint ranges, sensors, geom names, foot sites) |
-| `tasks/velocity/*` | mjlab pipeline (GPU): velocity-tracking task, MDP terms, runner, OP3 config `Robotis-OP3-Flat` |
-
----
-
-## 3. Results in simulation (MuJoCo 3.x/4.x, implicitfast integrator)
-
-`python scripts/test_joints.py`
-* IK vs FK: max error 1.1e-16 m over 1000 random foot targets.
-* All 12 leg servos track a 0.3 rad step within 0.3 s (robot held in the air).
-
-`python scripts/launch_simulation.py --headless`, 10 s of walking after 2 s standing:
-
-| Command | Distance | Lateral drift | Max roll | Torso height |
-|---|---|---|---|---|
-| step_x 0.03 m, 0.6 s period | 1.15 m (≈ 0.115 m/s) | 0.01 m | 0.040 rad | 0.250–0.259 m |
-| step_x 0.04 m | 1.43 m (≈ 0.14 m/s) | 0.005 m | 0.049 rad | 0.251–0.260 m |
-| step_yaw 0.1 rad/step | turns about 190° in 10 s | – | – | – |
-
-### Balance tuning: largest 0.1 s push on the torso that the robot survives
-
-| Situation | Balance off | Balance on |
-|---|---|---|
-| Standing, forward push | 16 N | 16 N |
-| Standing, lateral push | 18 N | 18 N |
-| Walking, forward push | 14 N | **18 N** |
-| Walking, lateral push | 10 N | **16 N** |
-
-The gains come from a sweep. Ankle P + D (gyro) helped. The integral terms and the hip-shift P term *reduced* push tolerance, so they default to 0 but are still in `BalanceGains`. With a 10 N push while walking, the robot recovers with balance on and falls without it (logs in `experiments/balance_tests/`).
-
-The CoM-in-support-polygon margin goes negative during single support. That is expected for dynamic walking: the ZMP, not the CoM projection, is the stability criterion there, and both are logged.
-
----
-
-## 4. Usage
+## 1. Create the workspace
 
 ```bash
-python -m venv venv && source venv/bin/activate
+mkdir ~/op3_mujoco
+cd ~/op3_mujoco
+python3.14 -m venv mjlab-venv
+source mjlab-venv/bin/activate
+pip install mujoco numpy
+```
+
+Copy the project files (`scripts/`, `src/`, `challenges/`, `requirements.txt`, `requirements-mjlab.txt`) into `~/op3_mujoco`.
+
+Whenever you open a new terminal, run:
+
+```bash
+cd ~/op3_mujoco
+source mjlab-venv/bin/activate
+```
+
+## 2. Download the robot model
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie.git
+cd mujoco_menagerie
+git sparse-checkout set robotis_op3
+cd ..
+```
+
+Check that this file exists: `mujoco_menagerie/robotis_op3/op3.xml`
+
+## 3. Install the requirements
+
+```bash
+pip install --no-deps --ignore-requires-python mjlab==1.6.0
 pip install -r requirements.txt
-git clone --depth 1 https://github.com/google-deepmind/mujoco_menagerie.git   # provides robotis_op3/
-
-python scripts/test_joints.py                       # model + IK + servo checks
-python scripts/reset_robot.py --xml                 # standing pose / keyframe
-python scripts/launch_simulation.py                 # viewer: stand, then walk
-python scripts/launch_simulation.py --headless --push 10            # balance test, writes CSV
-python scripts/launch_simulation.py --headless --push 10 --no-balance
-
-python -m src.training.evaluate --baseline          # gait-only baseline in the RL env
-python -m src.training.train --timesteps 2000000    # PPO, residual on top of the gait
-python -m src.training.evaluate --model logs/sb3/op3_walk/<date_time>/model_final.zip --render
+pip install -r requirements-mjlab.txt
 ```
 
-On macOS the viewer needs `mjpython scripts/launch_simulation.py`.
-
----
-
-## 5. GPU training with mjlab + RSL-RL (unitree_rl_mjlab layout)
-
-There is a second training pipeline, laid out like [unitree_rl_mjlab](https://github.com/unitreerobotics/unitree_rl_mjlab). It runs thousands of robots in parallel on a GPU with MuJoCo Warp and trains with RSL-RL PPO. The policy learns joint targets directly; it does **not** start from the hand-tuned gait.
-
-```
-src/assets/robots/robotis_op3/op3_constants.py   robot: actuators, keyframe, collisions, action scale
-src/tasks/__init__.py                            auto-registers every task package
-src/tasks/velocity/velocity_env_cfg.py           base task: observations, rewards, events, curriculum
-src/tasks/velocity/mdp/                          extra MDP terms (phase, feet_gait, posture hold, …)
-src/tasks/velocity/rl/runner.py                  PPO runner + ONNX export at every save
-src/tasks/velocity/config/op3/                   OP3 task "Robotis-OP3-Flat": env_cfgs.py, rl_cfg.py
-scripts/train.py | play.py | list_envs.py        same command-line interface as unitree_rl_mjlab
-logs/rsl_rl/op3_velocity/<date_time>/            model_<iter>.pt, policy.onnx, params/*.yaml
-```
+## 4. Train
 
 ```bash
-python -m venv venv-mjlab && source venv-mjlab/bin/activate
-pip install -r requirements-mjlab.txt
-
-python scripts/list_envs.py
-python scripts/train.py Robotis-OP3-Flat --env.scene.num-envs 4096          # GPU
-python scripts/train.py Robotis-OP3-Flat --env.scene.num-envs 16 --agent.max-iterations 5   # CPU smoke test
-python scripts/train.py Robotis-OP3-Flat --env.scene.num-envs 4096 --agent.resume True
-python scripts/play.py  Robotis-OP3-Flat --checkpoint-file logs/rsl_rl/op3_velocity/<date_time>/model_6000.pt
-python scripts/play.py  Robotis-OP3-Flat --agent zero                       # default pose, no policy
-tensorboard --logdir logs
+python scripts/train.py Robotis-OP3-Flat --env.scene.num-envs 1024 --agent.max-iterations 1000
 ```
 
-What is OP3-specific compared with the Unitree G1 config:
-* **Actions:** 12 leg joints only. Head and arm servos are actuated but get no actions; a reset event (`hold_default_posture`) keeps them at the arms-down pose.
-* **Action scale:** 0.237 rad per unit (effort ÷ stiffness). Unitree's 0.25 × effort ÷ stiffness would give only 0.059 rad with these soft servos.
-* **Model fixes in `get_spec()`:** XML actuators replaced, joint ranges added, IMU and angular-momentum sensors added, collision geoms named, foot sites added.
-* **Scaled to a 3 kg robot:** command speeds up to 0.3 m/s (curriculum starts at 0.15), velocity-tracking std 0.1 m/s, foot clearance 3 cm, pushes ±0.15 m/s, gait period 0.6 s, control step 8 ms.
-* **Flat ground only** for now. No rough-terrain task and no motion-tracking (imitation) task.
+| Option                   | Meaning                                                                  |
+|--------------------------|--------------------------------------------------------------------------|
+| `--env.scene.num-envs`   | Number of robots trained in parallel (lower it if you run out of memory) |
+| `--agent.max-iterations` | Training length (eg:use about `6001` to get `model_6000.pt`)                |
 
-Checked here on CPU: the task builds, arms hold their pose, the robot stands with zero actions, training runs and writes checkpoints, ONNX and params, resume works, and play loads a checkpoint. CPU speed is about 300 steps/s, so real training needs a GPU. **No full training run has been done.**
+Checkpoints are saved in `logs/rsl_rl/op3_velocity/<date_time>/`.
 
-## 6. How to take this further
+## 5. Play the trained model
 
-1. **Train residuals.** The PPO pipeline has been smoke-tested. It runs, saves checkpoints and evaluates, but no full training run has been done. Turn on `push` in `training.yaml` for robustness.
-2. **Feed-forward gravity compensation.** Add `tau_ff / kp` to the servo targets to remove the knee sag and allow a more upright posture.
-3. **Sim-to-real.** Switch `ImuProcessor(mode="complementary")`, add gyro and accelerometer noise, drop the privileged velocity observation (`privileged=False`), randomize friction, mass and `kp`, and add a one-step action delay.
-4. **ZMP preview control.** Replace the sinusoidal sway with a LIPM preview controller that tracks a planned ZMP. `ZMPCalculator` already gives the measured ZMP for feedback.
-5. **Fall recovery and get-up.** These need the arms, so they come later if arm control is added back. `FallDetector.direction` already reports which way the robot falls.
-=======
-# Humanoid_Robot
->>>>>>> f285656fd908106d61b747d8164d7458ce72c536
+```bash
+python scripts/play.py Robotis-OP3-Flat --checkpoint-file logs/rsl_rl/op3_velocity/<date_time>/model_<iter>.pt
+```
+
+Replace `<date_time>` with your run folder, and `model_<iter>.pt` with a checkpoint that exists in it and '<iter>' with the no. of iterations.
+
+## 6. Run the challenges
+
+Save your model path once per terminal, using your own run folder:
+
+```bash
+MODEL=logs/rsl_rl/op3_velocity/2026-11-28_15-30-05/model_6000.pt
+```
+
+### L1: push recovery and single-leg balance
+
+Uses the hand-tuned controller, so no model is needed.
+
+```bash
+python challenges/L1.py
+```
+
+### L2: walk 3 m, then stand still
+
+```bash
+python challenges/L2.py --model $MODEL
+```
+
+### L3: steer and resist
+
+| Test | Task                                    |
+|------|-----------------------------------------|
+| `a`  | Walk 2 m, turn 90° left, walk 1 m, stop |
+| `b`  | Walk 3 m with sideways pushes           |
+| `c`  | Walk 3 m at 0.25 m/s                    |
+
+```bash
+python challenges/L3.py --test a --model $MODEL
+```
+
+### L4: slope and strong pushes
+
+| Test| Task                                              |
+|-----|----------------------------------------------------|
+| `b` | Walk 2 m up a 5° slope                             |
+| `c` | Survive forward and backward pushes while standing |
+
+```bash
+python challenges/L4.py --test b --model $MODEL
+```
+
+For L3 and L4, change `--test` to run a different test. `L3.py` and `L4.py` need `L2.py` in the same folder.
+
+## Troubleshooting
+
+| Problem                                         | Fix |
+|-------------------------------------------------|-----------------------------------------------------------------------------|
+| `op3.xml not found`                             | Repeat step 2 from the project root                                         |
+| `ModuleNotFoundError`                           | Activate the virtual environment, then repeat step 3                        |
+| `model not found` / `Checkpoint file not found` | Check the run folder and checkpoint name                                    |
+| `No such file or directory` for a challenge     | Folder names are case-sensitive on Linux: use the exact name (`challenges`) |

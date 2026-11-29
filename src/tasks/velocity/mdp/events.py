@@ -10,7 +10,7 @@ from mjlab.managers.scene_entity_config import SceneEntityCfg
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
 
-__all__ = ["hold_default_posture"]
+__all__ = ["hold_default_posture", "push_strength"]
 
 
 def hold_default_posture(
@@ -31,3 +31,23 @@ def hold_default_posture(
     joint_ids = torch.as_tensor(joint_ids, device=env.device, dtype=torch.long)
   default = asset.data.default_joint_pos[env_ids][:, joint_ids]
   asset.set_joint_position_target(default, joint_ids=joint_ids, env_ids=env_ids)
+
+
+def push_strength(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor,
+  event_name: str,
+  stages: list[dict],
+) -> dict[str, torch.Tensor]:
+  """Curriculum: make the random pushes stronger as training goes on.
+
+  stages: [{"step": env_steps, "x": max m/s forward/back, "y": max m/s sideways}, ...]
+  The last stage whose "step" has been reached sets the push range (uniform in [-max, max]).
+  """
+  del env_ids  # Unused.
+  rng = env.event_manager.get_term_cfg(event_name).params["velocity_range"]
+  for stage in stages:
+    if env.common_step_counter >= stage["step"]:
+      rng["x"] = (-stage["x"], stage["x"])
+      rng["y"] = (-stage["y"], stage["y"])
+  return {"push_x_max": torch.tensor(rng["x"][1]), "push_y_max": torch.tensor(rng["y"][1])}

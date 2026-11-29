@@ -3,21 +3,20 @@
 Timeline (t = 0 when the robot is standing at the origin):
   t = 4 s   forward push on the torso   -> must stay up
   t = 8 s   backward push on the torso  -> must stay up
-  t = 10 s  lift command RIGHT (once the robot is still again): the policy shifts its
-            weight onto the left leg and raises the right foot (about 1 s), so the foot
-            comes up around t = 11 s. Once it is >= 3 cm up with the left foot on the
-            ground it must stay there for 5 s in a row
+  t = 11 s  lift command RIGHT: the policy stands on the left leg and raises the right
+            foot; once the foot is >= 3 cm up (left foot on the ground) it must stay
+            there for 5 s in a row
   then      stand for 1.5 s, then the same with the LEFT foot
   finally   stand for 2 s and print the score
 Everything runs on its own (no keyboard input).
 
-Model: model_9000.pt from logs/rsl_rl/op3_skills/ (the newest run that has one).
-Use --checkpoint to pick another model. Runs on flat ground in the mjlab simulator,
-so run it from the venv-mjlab environment.
+Needs a Robotis-OP3-Skills checkpoint for the lift part (a Robotis-OP3-Flat checkpoint
+can only do the pushes). The newest checkpoint in logs/rsl_rl/ is used by default.
+The hand-tuned version of this challenge is challenges/L1_classic.py.
 
     python challenges/L1.py                                   # native viewer
     python challenges/L1.py --headless                        # no window, prints the score
-    python challenges/L1.py --checkpoint logs/rsl_rl/op3_skills/<run>/model_8000.pt
+    python challenges/L1.py --checkpoint logs/rsl_rl/op3_skills/<run>/model_3000.pt
     python challenges/L1.py --push-force 14 --lift-height 0.03 --hold 5
 """
 from __future__ import annotations
@@ -30,23 +29,12 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from op3_policy import LOG_ROOT, ROOT, PolicyRobot, run  # noqa: E402
+from op3_policy import ROOT, PolicyRobot, run  # noqa: E402
 
-DEFAULT_MODEL = "model_9000.pt"   # <- the model L1 uses (looked up in logs/rsl_rl/op3_skills/)
-FWD_PUSH_T, BACK_PUSH_T, LIFT_T = 4.0, 8.0, 10.0
+FWD_PUSH_T, BACK_PUSH_T, LIFT_T = 4.0, 8.0, 11.0
 BETWEEN_LEGS_S, FINAL_STAND_S = 1.5, 2.0
 LIFT_TIMEOUT_S = 10.0          # give up on a leg if 5 s in a row is not reached by then
 STABLE_TILT, STABLE_RATE, STABLE_SPEED, STABLE_FOR = math.radians(3), 0.1, 0.03, 0.5
-
-
-def default_checkpoint() -> Path:
-  """Newest logs/rsl_rl/op3_skills/<run>/model_9000.pt."""
-  found = sorted((LOG_ROOT / "op3_skills").glob(f"*/{DEFAULT_MODEL}"), key=lambda p: p.parent.name)
-  if not found:
-    raise FileNotFoundError(
-      f"No {DEFAULT_MODEL} in {LOG_ROOT / 'op3_skills'}/*/ - train further, or pass --checkpoint."
-    )
-  return found[-1]
 
 
 class L1:
@@ -114,7 +102,7 @@ class L1:
         self.say(r, f"stable again ({self.res['settle_s']:.2f} s after the push)")
       if t >= LIFT_T and self.res["settle_s"] is not None:
         if not r.can_lift:
-          self.say(r, "model has no lift skill (older walking-only model) - skipping the leg lifts")
+          self.say(r, "checkpoint has no lift skill (Robotis-OP3-Flat) - skipping the leg lifts")
           self.res["lift_skipped"] = True
           self._finish(r)
         else:
@@ -185,7 +173,7 @@ class L1:
       if x:
         print(f"         {side}: best {x['best']:.2f} s in a row, max height {x['max_h'] * 100:.1f} cm")
     if res["lift_skipped"]:
-      print("         lifts skipped: train Robotis-OP3-Flat with --init-from <this model> (see README)")
+      print("         lifts skipped: train Robotis-OP3-Skills (see README) to get the lift skill")
     passed = sum(ok for _, ok in checks)
     print(f"  SCORE {passed}/{len(checks)}  ->  {'CHALLENGE PASSED' if passed == len(checks) else 'not passed'}")
     print("=" * 70)
@@ -203,12 +191,11 @@ class L1:
 
 def main():
   ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-  ap.add_argument("--checkpoint", type=str, default=None,
-                  help=f"model file (default: newest op3_skills/<run>/{DEFAULT_MODEL})")
+  ap.add_argument("--checkpoint", type=str, default=None, help="model_<iter>.pt (default: newest)")
   ap.add_argument("--headless", action="store_true")
   ap.add_argument("--device", type=str, default=None)
-  ap.add_argument("--push-force", type=float, default=14.0, help="N (default 14.0)")
-  ap.add_argument("--push-duration", type=float, default=0.08, help="s (default 0.08)")
+  ap.add_argument("--push-force", type=float, default=14, help="N (default 14)")
+  ap.add_argument("--push-duration", type=float, default=0.1, help="s (default 0.1)")
   ap.add_argument("--lift-height", type=float, default=0.03, help="m to reach (default 0.03)")
   ap.add_argument("--command-margin", type=float, default=0.01,
                   help="commanded height = lift-height + margin (default 0.01)")
@@ -216,7 +203,7 @@ def main():
   ap.add_argument("--timeout", type=float, default=90.0)
   args = ap.parse_args()
 
-  robot = PolicyRobot(args.checkpoint or default_checkpoint(), args.device)
+  robot = PolicyRobot(args.checkpoint, args.device)
   print("[L1]", robot.describe())
   ch = L1(args)
   run(ch, robot, args.headless, args.timeout)
