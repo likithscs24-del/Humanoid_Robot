@@ -45,7 +45,7 @@ Each challenge prints PASS/FAIL with measured values and saves a CSV log in `cha
   <tr>
     <td align="center"><img src="docs/images/forward_push.png" alt="Forward push" width="280"></td>
     <td align="center"><img src="docs/images/backward_push.png" alt="Backward push" width="280"></td>
-    <td align="center"><img src="docs/images/foot_lift.jpg" alt="Foot lift" width="280"></td>
+    <td align="center"><img src="docs/images/foot_lift.png" alt="Foot lift" width="280"></td>
   </tr>
 </table>
 
